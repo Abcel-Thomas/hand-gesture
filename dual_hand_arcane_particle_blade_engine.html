@@ -1,0 +1,2167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dual-Hand Arcane Particle &amp; Blade Engine</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #04050a;
+      font-family: "Inter", system-ui, -apple-system, sans-serif;
+      color: #eef3ff;
+    }
+
+    #particle-canvas, #fx-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    #particle-canvas {
+      z-index: 1;
+    }
+
+    #fx-canvas {
+      z-index: 2;
+      pointer-events: auto;
+      cursor: crosshair;
+    }
+
+    #video {
+      display: none;
+    }
+
+    /* Glassmorphic HUD */
+    #hud {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      z-index: 20;
+      width: min(370px, calc(100vw - 32px));
+      padding: 16px 18px;
+      border-radius: 16px;
+      background: rgba(8, 12, 24, 0.74);
+      border: 1px solid rgba(150, 190, 255, 0.2);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      box-shadow: 0 18px 45px rgba(0, 0, 0, 0.55);
+      font-size: 12.5px;
+      line-height: 1.45;
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease;
+    }
+
+    #hud.collapsed {
+      transform: translateX(calc(-100% - 24px));
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .hud-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .hud-header h1 {
+      font-size: 14.5px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      background: linear-gradient(90deg, #7ae8ff, #d49bff);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .stats-pill {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: #a8c7fa;
+      white-space: nowrap;
+    }
+
+    #status {
+      color: #8ab8ff;
+      font-weight: 500;
+      margin-bottom: 10px;
+      font-size: 12px;
+    }
+
+    .hand-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    .hand-card {
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+    }
+
+    .hand-card.left {
+      border-left: 3px solid #38e8ff;
+    }
+
+    .hand-card.right {
+      border-left: 3px solid #ff5ce1;
+    }
+
+    .hand-label {
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: rgba(238, 243, 255, 0.65);
+      margin-bottom: 2px;
+    }
+
+    .hand-state {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 12px;
+      font-weight: 600;
+      color: #ffffff;
+    }
+
+    .section-title {
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: rgba(200, 220, 255, 0.58);
+      margin: 8px 0 5px;
+      font-weight: 600;
+    }
+
+    #hud ul {
+      list-style: none;
+      color: rgba(238, 243, 255, 0.85);
+    }
+
+    #hud li {
+      margin: 3.5px 0;
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 6px;
+      background: rgba(122, 232, 255, 0.15);
+      color: #9beeff;
+      font-weight: 600;
+      font-size: 11px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .badge.combo {
+      background: rgba(255, 92, 225, 0.18);
+      color: #ffb3f0;
+    }
+
+    .controls-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid rgba(255, 255, 255, 0.09);
+    }
+
+    .pill-btn {
+      cursor: pointer;
+      border: 1px solid rgba(155, 195, 255, 0.24);
+      background: rgba(20, 28, 48, 0.75);
+      color: #dce9ff;
+      font-family: "Inter", sans-serif;
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 999px;
+      transition: all 0.18s ease;
+    }
+
+    .pill-btn:hover {
+      background: rgba(65, 95, 160, 0.45);
+      border-color: rgba(155, 215, 255, 0.55);
+    }
+
+    .pill-btn.active {
+      background: linear-gradient(135deg, rgba(56, 232, 255, 0.28), rgba(212, 110, 255, 0.28));
+      border-color: #7ae8ff;
+      color: #ffffff;
+      box-shadow: 0 0 12px rgba(56, 232, 255, 0.25);
+    }
+
+    /* Floating Top-Right Quick Controls */
+    #top-controls {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      z-index: 25;
+      display: flex;
+      gap: 8px;
+    }
+
+    /* Dual-Hand Combo Banner */
+    #combo-banner {
+      position: fixed;
+      top: 18px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-16px);
+      z-index: 22;
+      padding: 7px 18px;
+      border-radius: 999px;
+      background: rgba(14, 18, 36, 0.82);
+      border: 1px solid rgba(255, 130, 240, 0.45);
+      backdrop-filter: blur(12px);
+      box-shadow: 0 0 28px rgba(180, 90, 255, 0.35);
+      font-size: 12.5px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #fff;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.22s ease, transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    #combo-banner.visible {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* Mini Mirrored Camera Preview */
+    #preview-wrap {
+      position: fixed;
+      right: 16px;
+      bottom: 16px;
+      width: 210px;
+      height: 158px;
+      border-radius: 14px;
+      overflow: hidden;
+      border: 1px solid rgba(150, 190, 255, 0.28);
+      background: rgba(6, 8, 16, 0.85);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+      z-index: 20;
+    }
+
+    #preview {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    #preview-caption {
+      position: absolute;
+      bottom: 6px;
+      left: 8px;
+      right: 8px;
+      display: flex;
+      justify-content: space-between;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 10px;
+      color: rgba(235, 245, 255, 0.85);
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+      pointer-events: none;
+    }
+
+    #preview-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 10px;
+      text-align: center;
+      background: rgba(6, 9, 18, 0.86);
+      backdrop-filter: blur(4px);
+      z-index: 5;
+      transition: opacity 0.2s ease;
+    }
+
+    #preview-overlay.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    #preview-msg {
+      font-size: 10.5px;
+      line-height: 1.35;
+      color: #b7d2ff;
+    }
+
+    #camera-diag {
+      display: none;
+      margin-bottom: 10px;
+      padding: 9px 11px;
+      border-radius: 10px;
+      background: rgba(255, 92, 138, 0.12);
+      border: 1px solid rgba(255, 110, 155, 0.35);
+      font-size: 11.5px;
+      line-height: 1.4;
+      color: #ffd6e2;
+    }
+
+    #camera-diag.visible {
+      display: block;
+    }
+
+    .diag-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 7px;
+    }
+
+    @media (max-width: 640px) {
+      #preview-wrap {
+        width: 148px;
+        height: 112px;
+      }
+      #hud {
+        font-size: 11.5px;
+        padding: 12px 14px;
+      }
+    }
+  </style>
+
+  <!-- MediaPipe Hands -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+</head>
+<body oncontextmenu="return false;">
+  <canvas id="particle-canvas"></canvas>
+  <canvas id="fx-canvas"></canvas>
+  <video id="video" playsinline muted></video>
+
+  <!-- Combo Banner -->
+  <div id="combo-banner">⚡ ARCANE RESONANCE</div>
+
+  <!-- Top-Right Utility Controls -->
+  <div id="top-controls">
+    <button id="cam-btn" class="pill-btn" title="Request or Retry Webcam Access">📷 Enable Camera</button>
+    <button id="dual-sim-btn" class="pill-btn" title="Mirror Two Hands with Mouse (D)">👐 2-Hand Sim (D)</button>
+    <button id="audio-btn" class="pill-btn" title="Toggle Procedural Web Audio">🔇 Audio: OFF</button>
+    <button id="toggle-hud-btn" class="pill-btn" title="Toggle HUD (H)">HUD (H)</button>
+  </div>
+
+  <!-- Glassmorphic HUD -->
+  <div id="hud">
+    <div class="hud-header">
+      <h1>Dual-Hand Arcane Engine</h1>
+      <span id="fps-badge" class="stats-pill">12,000 PTS • 60 FPS</span>
+    </div>
+    <div id="status">Initializing dual-hand tracking...</div>
+
+    <div id="camera-diag">
+      <div id="camera-diag-text"></div>
+      <div class="diag-actions">
+        <button id="diag-retry-btn" class="pill-btn">🔄 Retry Camera</button>
+        <button id="copy-html-btn" class="pill-btn">📋 Copy Standalone HTML</button>
+      </div>
+    </div>
+
+    <div class="hand-grid">
+      <div class="hand-card left">
+        <div class="hand-label">Left Hand (Cyan)</div>
+        <div id="left-state" class="hand-state">SEARCHING</div>
+      </div>
+      <div class="hand-card right">
+        <div class="hand-label">Right Hand (Magenta)</div>
+        <div id="right-state" class="hand-state">SEARCHING</div>
+      </div>
+    </div>
+
+    <div class="section-title">Single-Hand Gestures</div>
+    <ul>
+      <li><span class="badge">Fist</span> Singularity gravity well</li>
+      <li><span class="badge">Open</span> Repel &amp; orbit nebula</li>
+      <li><span class="badge">Fist → Open</span> Radial shockwave burst</li>
+      <li><span class="badge">Point + Flick</span> Summon &amp; throw energy katana</li>
+      <li><span class="badge">Pinch</span> Precision tractor-beam orb</li>
+      <li><span class="badge">Peace (V)</span> Spinning vortex shield</li>
+    </ul>
+
+    <div class="section-title">Two-Hand Synergies &amp; Mouse/Touch</div>
+    <ul>
+      <li><span class="badge combo">Open + Open</span> Crackling lightning tether</li>
+      <li><span class="badge combo">Fist + Fist</span> Twin wells → Clap Supernova</li>
+      <li><span class="badge combo">Point + Point</span> Dual blades &amp; cross-slash</li>
+      <li><span class="badge combo">Mouse / Touch</span> Scroll or 1–5 gestures • Shift/D 2-Hand • 2-Finger Touch</li>
+    </ul>
+
+    <div class="controls-row" id="theme-controls">
+      <button class="pill-btn active" data-theme="astral">Astral Cyber</button>
+      <button class="pill-btn" data-theme="solar">Solar Forge</button>
+      <button class="pill-btn" data-theme="void">Void Nebula</button>
+    </div>
+
+    <div class="controls-row" id="density-controls" style="margin-top: 6px; padding-top: 6px;">
+      <button class="pill-btn" data-count="6000">6K Dust</button>
+      <button class="pill-btn active" data-count="12000">12K Dust</button>
+      <button class="pill-btn" data-count="20000">20K Dust</button>
+    </div>
+  </div>
+
+  <!-- Mirrored Mini Webcam Preview -->
+  <div id="preview-wrap">
+    <canvas id="preview" width="210" height="158"></canvas>
+    <div id="preview-overlay">
+      <div id="preview-msg">Camera off or blocked by iframe sandbox</div>
+      <button id="preview-cam-btn" class="pill-btn">📷 Enable Camera</button>
+    </div>
+    <div id="preview-caption">
+      <span id="prev-left">L: —</span>
+      <span id="prev-right">R: —</span>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. CONFIGURATION, COLOR THEMES & 256-ENTRY RGBA LOOKUP TABLES
+    // =========================================================================
+    const MAX_PARTICLES = 20000;
+    let activeParticleCount = 12000;
+
+    function hslToRgb(h, s, l) {
+      h = ((h % 360) + 360) % 360;
+      s /= 100;
+      l /= 100;
+      const c = (1 - Math.abs(2 * l - 1)) * s;
+      const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+      const m = l - c / 2;
+      let r = 0, g = 0, b = 0;
+      if (h < 60) { r = c; g = x; b = 0; }
+      else if (h < 120) { r = x; g = c; b = 0; }
+      else if (h < 180) { r = 0; g = c; b = x; }
+      else if (h < 240) { r = 0; g = x; b = c; }
+      else if (h < 300) { r = x; g = 0; b = c; }
+      else { r = c; g = 0; b = x; }
+      return [
+        Math.round((r + m) * 255),
+        Math.round((g + m) * 255),
+        Math.round((b + m) * 255)
+      ];
+    }
+
+    // Build a 16x16 (256-entry) packed Uint32 ABGR lookup table:
+    // High nibble (0..15) = hue variation across theme spectrum
+    // Low nibble (0..15)  = brightness / superheat energy level
+    function buildColorLUT(hueBase, hueRange) {
+      const lut = new Uint32Array(256);
+      for (let hIdx = 0; hIdx < 16; hIdx++) {
+        const hue = hueBase + (hIdx / 15) * hueRange;
+        for (let bIdx = 0; bIdx < 16; bIdx++) {
+          const t = bIdx / 15;
+          const lightness = 46 + t * 48; // 46% -> 94% white-hot core
+          const [r, g, b] = hslToRgb(hue + t * 24, 96, lightness);
+          // Little-endian ABGR format for ImageData Uint32Array
+          lut[(hIdx << 4) | bIdx] = (255 << 24) | (b << 16) | (g << 8) | r;
+        }
+      }
+      return lut;
+    }
+
+    const THEMES = {
+      astral: {
+        name: "Astral Cyber",
+        bgHex: 0xff0a0504,
+        lut: buildColorLUT(190, 110),
+        leftColor: "#38e8ff",
+        leftCore: "#d8fbff",
+        rightColor: "#ff5ce1",
+        rightCore: "#ffe0fa",
+        beamColor: "#9beeff",
+        portalA: "#38e8ff",
+        portalB: "#d46eff"
+      },
+      solar: {
+        name: "Solar Forge",
+        bgHex: 0xff03050a,
+        lut: buildColorLUT(14, 48),
+        leftColor: "#ffaa2b",
+        leftCore: "#fff3cc",
+        rightColor: "#ff4433",
+        rightCore: "#ffd6d1",
+        beamColor: "#ffe066",
+        portalA: "#ffae33",
+        portalB: "#ff3b2f"
+      },
+      void: {
+        name: "Void Nebula",
+        bgHex: 0xff0c0305,
+        lut: buildColorLUT(255, 85),
+        leftColor: "#4dffb8",
+        leftCore: "#dbfff0",
+        rightColor: "#b44cff",
+        rightCore: "#f0d6ff",
+        beamColor: "#8c6eff",
+        portalA: "#4dffb8",
+        portalB: "#b44cff"
+      }
+    };
+
+    let currentTheme = THEMES.astral;
+
+    // =========================================================================
+    // 2. DUAL-LAYER CANVAS & OFFSCREEN UINT32 PIXEL BUFFER SETUP
+    // =========================================================================
+    const particleCanvas = document.getElementById("particle-canvas");
+    const pBufferCtx = particleCanvas.getContext("2d", { alpha: false, desynchronized: true });
+
+    const fxCanvas = document.getElementById("fx-canvas");
+    const ctx = fxCanvas.getContext("2d", { desynchronized: true });
+
+    const previewCanvas = document.getElementById("preview");
+    const pCtx = previewCanvas.getContext("2d");
+    const videoEl = document.getElementById("video");
+
+    const statusEl = document.getElementById("status");
+    const leftStateEl = document.getElementById("left-state");
+    const rightStateEl = document.getElementById("right-state");
+    const prevLeftEl = document.getElementById("prev-left");
+    const prevRightEl = document.getElementById("prev-right");
+    const comboBannerEl = document.getElementById("combo-banner");
+    const fpsBadgeEl = document.getElementById("fps-badge");
+    const hudEl = document.getElementById("hud");
+    const camBtn = document.getElementById("cam-btn");
+    const previewCamBtn = document.getElementById("preview-cam-btn");
+    const previewOverlayEl = document.getElementById("preview-overlay");
+    const previewMsgEl = document.getElementById("preview-msg");
+    const cameraDiagEl = document.getElementById("camera-diag");
+    const cameraDiagTextEl = document.getElementById("camera-diag-text");
+    const dualSimBtn = document.getElementById("dual-sim-btn");
+
+    let width = 0;
+    let height = 0;
+    let imgData = null;
+    let buf32 = null;
+
+    function resizeCanvases() {
+      width = window.innerWidth;
+      height = window.innerHeight;
+      particleCanvas.width = width;
+      particleCanvas.height = height;
+      fxCanvas.width = width;
+      fxCanvas.height = height;
+
+      imgData = pBufferCtx.createImageData(width, height);
+      buf32 = new Uint32Array(imgData.data.buffer);
+      buf32.fill(currentTheme.bgHex);
+    }
+
+    resizeCanvases();
+    window.addEventListener("resize", resizeCanvases);
+
+    // =========================================================================
+    // 3. PROCEDURAL WEB AUDIO ENGINE
+    // =========================================================================
+    class ArcaneAudioEngine {
+      constructor() {
+        this.ctx = null;
+        this.enabled = false;
+        this.droneOsc1 = null;
+        this.droneOsc2 = null;
+        this.droneGain = null;
+        this.lastSlashTime = 0;
+        this.lastZapTime = 0;
+      }
+
+      toggle() {
+        if (!this.ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return false;
+          this.ctx = new AudioCtx();
+          this.setupDrone();
+        }
+        if (this.ctx.state === "suspended") {
+          this.ctx.resume();
+        }
+        this.enabled = !this.enabled;
+        if (this.droneGain) {
+          this.droneGain.gain.setTargetAtTime(this.enabled ? 0.045 : 0, this.ctx.currentTime, 0.15);
+        }
+        return this.enabled;
+      }
+
+      setupDrone() {
+        const now = this.ctx.currentTime;
+        this.droneOsc1 = this.ctx.createOscillator();
+        this.droneOsc2 = this.ctx.createOscillator();
+        const filter = this.ctx.createBiquadFilter();
+        this.droneGain = this.ctx.createGain();
+
+        this.droneOsc1.type = "sine";
+        this.droneOsc2.type = "triangle";
+        this.droneOsc1.frequency.setValueAtTime(55, now);
+        this.droneOsc2.frequency.setValueAtTime(110.5, now);
+
+        filter.type = "lowpass";
+        filter.frequency.setValueAtTime(220, now);
+
+        this.droneGain.gain.setValueAtTime(0, now);
+
+        this.droneOsc1.connect(filter);
+        this.droneOsc2.connect(filter);
+        filter.connect(this.droneGain);
+        this.droneGain.connect(this.ctx.destination);
+
+        this.droneOsc1.start();
+        this.droneOsc2.start();
+      }
+
+      modulateDrone(energyLevel) {
+        if (!this.enabled || !this.ctx || !this.droneOsc1) return;
+        const now = this.ctx.currentTime;
+        const clamped = Math.min(1, Math.max(0, energyLevel));
+        this.droneOsc1.frequency.setTargetAtTime(55 + clamped * 35, now, 0.1);
+        this.droneOsc2.frequency.setTargetAtTime(110.5 + clamped * 70, now, 0.1);
+        this.droneGain.gain.setTargetAtTime(0.03 + clamped * 0.045, now, 0.12);
+      }
+
+      playShockwave(supernova = false) {
+        if (!this.enabled || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+
+        osc.type = supernova ? "sawtooth" : "sine";
+        const startFreq = supernova ? 160 : 120;
+        const endFreq = supernova ? 24 : 32;
+        const dur = supernova ? 0.95 : 0.55;
+
+        osc.frequency.setValueAtTime(startFreq, now);
+        osc.frequency.exponentialRampToValueAtTime(endFreq, now + dur);
+
+        gain.gain.setValueAtTime(supernova ? 0.28 : 0.18, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+        if (supernova) {
+          const filter = this.ctx.createBiquadFilter();
+          filter.type = "lowpass";
+          filter.frequency.setValueAtTime(650, now);
+          filter.frequency.exponentialRampToValueAtTime(90, now + dur);
+          osc.connect(filter);
+          filter.connect(gain);
+        } else {
+          osc.connect(gain);
+        }
+
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + dur);
+      }
+
+      playBladeWhoosh(pitchBoost = 1) {
+        if (!this.enabled || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        if (now - this.lastSlashTime < 0.09) return;
+        this.lastSlashTime = now;
+
+        // Filtered noise + high harmonic sweep
+        const bufferSize = Math.floor(this.ctx.sampleRate * 0.22);
+        const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+          data[i] = (Math.random() * 2 - 1) * Math.sin((i / bufferSize) * Math.PI);
+        }
+
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = buffer;
+
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = "bandpass";
+        filter.Q.setValueAtTime(3.2, now);
+        filter.frequency.setValueAtTime(420 * pitchBoost, now);
+        filter.frequency.exponentialRampToValueAtTime(2200 * pitchBoost, now + 0.11);
+        filter.frequency.exponentialRampToValueAtTime(320, now + 0.22);
+
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.14, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+
+        noise.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.ctx.destination);
+        noise.start(now);
+      }
+
+      playLightningCrackle() {
+        if (!this.enabled || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        if (now - this.lastZapTime < 0.075) return;
+        this.lastZapTime = now;
+
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = "square";
+        const f = 180 + Math.random() * 520;
+        osc.frequency.setValueAtTime(f, now);
+        osc.frequency.exponentialRampToValueAtTime(f * 0.45, now + 0.055);
+
+        gain.gain.setValueAtTime(0.032, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.06);
+      }
+    }
+
+    const audio = new ArcaneAudioEngine();
+
+    // =========================================================================
+    // 4. 20,000 TYPED-ARRAY PARTICLE SYSTEM (ZERO-ALLOCATION HOT LOOP)
+    // =========================================================================
+    const px = new Float32Array(MAX_PARTICLES);
+    const py = new Float32Array(MAX_PARTICLES);
+    const vx = new Float32Array(MAX_PARTICLES);
+    const vy = new Float32Array(MAX_PARTICLES);
+    const invMass = new Float32Array(MAX_PARTICLES);
+    const hueBucket = new Uint8Array(MAX_PARTICLES);
+    const sizeTier = new Uint8Array(MAX_PARTICLES);
+    const angleSeed = new Float32Array(MAX_PARTICLES);
+    const radiusSeed = new Float32Array(MAX_PARTICLES);
+    const heat = new Float32Array(MAX_PARTICLES);
+
+    function initParticles() {
+      for (let i = 0; i < MAX_PARTICLES; i++) {
+        px[i] = Math.random() * width;
+        py[i] = Math.random() * height;
+        vx[i] = (Math.random() - 0.5) * 2.2;
+        vy[i] = (Math.random() - 0.5) * 2.2;
+        invMass[i] = 1 / (0.65 + Math.random() * 0.85);
+        hueBucket[i] = (Math.random() * 16) | 0;
+        sizeTier[i] = Math.random() > 0.62 ? 1 : 0;
+        angleSeed[i] = Math.random() * Math.PI * 2;
+        radiusSeed[i] = Math.pow(Math.random(), 0.62);
+        heat[i] = 0;
+      }
+    }
+    initParticles();
+
+    // =========================================================================
+    // 5. DUAL-HAND STATE, POOLED EFFECTS & GESTURE CLASSIFIER
+    // =========================================================================
+    function createHandState(id, defaultX, defaultY) {
+      return {
+        id,
+        active: false,
+        lastSeen: 0,
+        gesture: "open",
+        prevGesture: "open",
+        fistTimestamp: 0,
+        x: defaultX,
+        y: defaultY,
+        vx: 0,
+        vy: 0,
+        tipX: defaultX,
+        tipY: defaultY,
+        prevTipX: defaultX,
+        prevTipY: defaultY,
+        tipVx: 0,
+        tipVy: 0,
+        pinchX: defaultX,
+        pinchY: defaultY,
+        aimAngle: id === "Left" ? 0 : Math.PI,
+        throwCooldown: 0,
+        landmarks: null
+      };
+    }
+
+    const handsState = {
+      Left: createHandState("Left", width * 0.35, height * 0.5),
+      Right: createHandState("Right", width * 0.65, height * 0.5)
+    };
+
+    // Visual effects pools (Pre-allocated ring buffers for zero GC churn)
+    const MAX_SWORDS = 24;
+    const TRAIL_LEN = 7;
+    const swords = [];
+    for (let i = 0; i < MAX_SWORDS; i++) {
+      const trailX = new Float32Array(TRAIL_LEN);
+      const trailY = new Float32Array(TRAIL_LEN);
+      const trailA = new Float32Array(TRAIL_LEN);
+      swords.push({
+        active: false,
+        x: 0,
+        y: 0,
+        vx: 0,
+        vy: 0,
+        angle: 0,
+        spin: 0,
+        length: 140,
+        life: 0,
+        owner: "Left",
+        isCrescent: false,
+        trailX,
+        trailY,
+        trailA,
+        trailCount: 0
+      });
+    }
+
+    const MAX_SHOCKWAVES = 12;
+    const shockwaves = [];
+    for (let i = 0; i < MAX_SHOCKWAVES; i++) {
+      shockwaves.push({
+        active: false,
+        x: 0,
+        y: 0,
+        radius: 0,
+        maxRadius: 400,
+        color: "#ffffff",
+        lineWidth: 4,
+        alpha: 0
+      });
+    }
+
+    let screenShake = 0;
+    let supernovaCooldown = 0;
+    let crossSlashCooldown = 0;
+    let activeComboName = "";
+
+    function spawnShockwave(x, y, color, maxRadius = 420, lineWidth = 4) {
+      for (let i = 0; i < MAX_SHOCKWAVES; i++) {
+        const sw = shockwaves[i];
+        if (!sw.active) {
+          sw.active = true;
+          sw.x = x;
+          sw.y = y;
+          sw.radius = 14;
+          sw.maxRadius = maxRadius;
+          sw.color = color;
+          sw.lineWidth = lineWidth;
+          sw.alpha = 1.0;
+          return;
+        }
+      }
+    }
+
+    function triggerExplosion(originX, originY, strength = 1, color = "#7ae8ff", isSupernova = false) {
+      spawnShockwave(originX, originY, color, isSupernova ? Math.max(width, height) * 0.75 : 380, isSupernova ? 7 : 4);
+      if (isSupernova) {
+        spawnShockwave(originX, originY, "#ffffff", Math.max(width, height) * 0.52, 3);
+        screenShake = Math.max(screenShake, 20);
+      } else {
+        screenShake = Math.max(screenShake, 8);
+      }
+
+      audio.playShockwave(isSupernova);
+
+      const rangeSq = isSupernova ? 1400 * 1400 : 620 * 620;
+      const distFactor = isSupernova ? 0.0014 : 0.0028;
+      for (let i = 0; i < activeParticleCount; i++) {
+        const dx = px[i] - originX;
+        const dy = py[i] - originY;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < rangeSq) {
+          const dist = Math.sqrt(d2) + 1;
+          const invDist = 1 / dist;
+          const falloff = 1 / (1 + dist * distFactor);
+          const burst = (18 + Math.random() * 26) * strength * falloff * invMass[i];
+          vx[i] += dx * invDist * burst + (Math.random() - 0.5) * 6;
+          vy[i] += dy * invDist * burst + (Math.random() - 0.5) * 6;
+          const nextHeat = heat[i] + 0.75 * falloff;
+          heat[i] = nextHeat > 1 ? 1 : nextHeat;
+        }
+      }
+    }
+
+    function spawnThrownSword(x, y, angle, speed, owner = "Left", isCrescent = false) {
+      const launchSpeed = Math.max(20, Math.min(48, speed));
+      for (let i = 0; i < MAX_SWORDS; i++) {
+        const sw = swords[i];
+        if (!sw.active) {
+          sw.active = true;
+          sw.x = x;
+          sw.y = y;
+          sw.vx = Math.cos(angle) * launchSpeed;
+          sw.vy = Math.sin(angle) * launchSpeed;
+          sw.angle = angle;
+          sw.spin = isCrescent ? 0.18 : 0.03;
+          sw.length = isCrescent ? 165 : 138;
+          sw.life = 1.0;
+          sw.owner = owner;
+          sw.isCrescent = isCrescent;
+          sw.trailCount = 0;
+          audio.playBladeWhoosh(owner === "Left" ? 1.05 : 0.92);
+          return;
+        }
+      }
+    }
+
+    function updateHandGesture(hand, newGesture, now) {
+      if (newGesture !== hand.gesture) {
+        // Rapid Fist -> Open transition triggers shockwave burst
+        if (hand.gesture === "fist" && newGesture === "open") {
+          const elapsed = now - hand.fistTimestamp;
+          if (elapsed < 480) {
+            const col = hand.id === "Left" ? currentTheme.leftColor : currentTheme.rightColor;
+            triggerExplosion(hand.x, hand.y, 1.35, col, false);
+          }
+        }
+        if (newGesture === "fist") {
+          hand.fistTimestamp = now;
+        }
+        hand.prevGesture = hand.gesture;
+        hand.gesture = newGesture;
+      }
+    }
+
+    // Classify 21 MediaPipe landmarks into: "fist", "open", "point", "pinch", "peace"
+    function classifyLandmarks(lm) {
+      const wrist = lm[0];
+      const palmSize = Math.hypot(lm[9].x - wrist.x, lm[9].y - wrist.y) + 1e-5;
+
+      function isExtended(tipIdx, pipIdx) {
+        const dTip = Math.hypot(lm[tipIdx].x - wrist.x, lm[tipIdx].y - wrist.y);
+        const dPip = Math.hypot(lm[pipIdx].x - wrist.x, lm[pipIdx].y - wrist.y);
+        return dTip > dPip * 1.13;
+      }
+
+      const indexUp = isExtended(8, 6);
+      const middleUp = isExtended(12, 10);
+      const ringUp = isExtended(16, 14);
+      const pinkyUp = isExtended(20, 18);
+
+      // Pinch distance normalized by palm size (Thumb tip 4 & Index tip 8)
+      const pinchDist = Math.hypot(lm[4].x - lm[8].x, lm[4].y - lm[8].y) / palmSize;
+      if (pinchDist < 0.34 && (middleUp || ringUp || !indexUp)) {
+        return "pinch";
+      }
+
+      // Peace / V-sign: Index & Middle extended, Ring & Pinky curled
+      if (indexUp && middleUp && !ringUp && !pinkyUp) {
+        return "peace";
+      }
+
+      // Point: Index extended alone
+      if (indexUp && !middleUp && !ringUp && !pinkyUp) {
+        return "point";
+      }
+
+      const extendedCount = [indexUp, middleUp, ringUp, pinkyUp].filter(Boolean).length;
+      if (extendedCount <= 1) {
+        return "fist";
+      }
+      return "open";
+    }
+
+    // =========================================================================
+    // 6. ROBUST DIRECT GETUSERMEDIA + MEDIAPIPE HANDS (IFRAME & GESTURE SAFE)
+    // =========================================================================
+    let cameraActive = false;
+    let isProcessingFrame = false;
+    let mpHandsInstance = null;
+    let activeMediaStream = null;
+    let framePumpStarted = false;
+
+    function getCameraErrorExplanation(err) {
+      const isInIframe = window.self !== window.top;
+      const name = (err && err.name) || "";
+      const msg = (err && err.message) || "";
+
+      if (!window.isSecureContext) {
+        return "Camera requires HTTPS or localhost. Use Mouse/Touch simulation or open over HTTPS.";
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        return isInIframe
+          ? "Sandboxed iframe blocks navigator.mediaDevices (missing allow='camera'). Copy HTML & open locally in your browser for full webcam tracking!"
+          : "Browser does not expose navigator.mediaDevices.getUserMedia.";
+      }
+      if (name === "NotAllowedError" || name === "SecurityError" || /permission|policy|denied|allow/i.test(msg)) {
+        return isInIframe
+          ? "Webcam blocked by iframe Permissions-Policy or user denial. Click 'Copy Standalone HTML' and open in a browser tab, or play with Mouse/2-Finger Touch!"
+          : "Camera permission was denied. Allow camera access in your browser site settings and click Retry Camera.";
+      }
+      if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+        return "No webcam detected on this device. Mouse, multi-touch, and keyboard dual-hand controls are ready!";
+      }
+      if (name === "NotReadableError" || name === "TrackStartError") {
+        return "Webcam is busy in another app/tab. Close the other video app and click Retry Camera.";
+      }
+      return `Camera unavailable (${name || "blocked"}): ${msg || "Use Mouse/Touch dual-hand mode or open standalone."}`;
+    }
+
+    function showCameraBlockedUI(reasonText) {
+      cameraActive = false;
+      camBtn.textContent = "📷 Retry Camera";
+      camBtn.classList.remove("active");
+      previewOverlayEl.classList.remove("hidden");
+      previewMsgEl.textContent = "Webcam blocked or unavailable";
+      cameraDiagTextEl.textContent = reasonText;
+      cameraDiagEl.classList.add("visible");
+      statusEl.textContent = "Mouse & Multi-Touch Dual-Hand Mode Active";
+    }
+
+    function ensureMediaPipeHands() {
+      if (mpHandsInstance) return mpHandsInstance;
+      if (typeof Hands === "undefined") {
+        throw new Error("MediaPipe Hands script failed to load from CDN.");
+      }
+
+      const hands = new Hands({
+        locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+      });
+
+      hands.setOptions({
+        maxNumHands: 2,
+        modelComplexity: 0,
+        minDetectionConfidence: 0.62,
+        minTrackingConfidence: 0.58
+      });
+
+      hands.onResults((results) => {
+        const now = performance.now();
+
+        pCtx.save();
+        pCtx.scale(-1, 1);
+        pCtx.drawImage(results.image, -previewCanvas.width, 0, previewCanvas.width, previewCanvas.height);
+        pCtx.restore();
+
+        pCtx.fillStyle = "rgba(4, 6, 14, 0.28)";
+        pCtx.fillRect(0, 0, previewCanvas.width, previewCanvas.height);
+
+        let gotLeft = false;
+        let gotRight = false;
+
+        if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+          for (let idx = 0; idx < results.multiHandLandmarks.length; idx++) {
+            const lm = results.multiHandLandmarks[idx];
+            let rawLabel = "Right";
+            if (results.multiHandedness && results.multiHandedness[idx]) {
+              const mpLabel = results.multiHandedness[idx].label;
+              rawLabel = mpLabel === "Left" ? "Right" : "Left";
+            }
+            if ((rawLabel === "Left" && gotLeft) || (rawLabel === "Right" && gotRight)) {
+              rawLabel = rawLabel === "Left" ? "Right" : "Left";
+            }
+
+            if (rawLabel === "Left") gotLeft = true;
+            else gotRight = true;
+
+            const hand = handsState[rawLabel];
+            hand.active = true;
+            hand.lastSeen = now;
+            hand.landmarks = lm;
+
+            const palmX = (1 - lm[9].x) * width;
+            const palmY = lm[9].y * height;
+            const iTipX = (1 - lm[8].x) * width;
+            const iTipY = lm[8].y * height;
+            const tTipX = (1 - lm[4].x) * width;
+            const tTipY = lm[4].y * height;
+
+            const prevX = hand.x;
+            const prevY = hand.y;
+            hand.prevTipX = hand.tipX;
+            hand.prevTipY = hand.tipY;
+
+            hand.x += (palmX - hand.x) * 0.42;
+            hand.y += (palmY - hand.y) * 0.42;
+            hand.tipX += (iTipX - hand.tipX) * 0.48;
+            hand.tipY += (iTipY - hand.tipY) * 0.48;
+            hand.pinchX = (hand.tipX + tTipX) * 0.5;
+            hand.pinchY = (hand.tipY + tTipY) * 0.5;
+
+            hand.vx = hand.x - prevX;
+            hand.vy = hand.y - prevY;
+            hand.tipVx = hand.tipX - hand.prevTipX;
+            hand.tipVy = hand.tipY - hand.prevTipY;
+
+            const dirX = (1 - lm[8].x) - (1 - lm[5].x);
+            const dirY = lm[8].y - lm[5].y;
+            const tipSpeed = Math.hypot(hand.tipVx, hand.tipVy);
+
+            if (tipSpeed > 5.5) {
+              hand.aimAngle = Math.atan2(hand.tipVy, hand.tipVx);
+            } else if (Math.hypot(dirX, dirY) > 0.01) {
+              hand.aimAngle = Math.atan2(dirY, dirX);
+            }
+
+            const detected = classifyLandmarks(lm);
+            updateHandGesture(hand, detected, now);
+
+            if (hand.gesture === "point" && tipSpeed > 17 && hand.throwCooldown <= 0) {
+              spawnThrownSword(hand.tipX, hand.tipY, hand.aimAngle, tipSpeed * 1.45, hand.id, false);
+              hand.throwCooldown = 13;
+            }
+
+            drawPreviewSkeleton(lm, hand.id === "Left" ? currentTheme.leftColor : currentTheme.rightColor);
+          }
+        }
+
+        if (!gotLeft && handsState.Left.active && now - handsState.Left.lastSeen > 180) {
+          handsState.Left.active = false;
+          handsState.Left.landmarks = null;
+        }
+        if (!gotRight && handsState.Right.active && now - handsState.Right.lastSeen > 180) {
+          handsState.Right.active = false;
+          handsState.Right.landmarks = null;
+        }
+
+        const activeCount = (handsState.Left.active ? 1 : 0) + (handsState.Right.active ? 1 : 0);
+        if (activeCount === 2) {
+          statusEl.textContent = "Dual-Hand Tracking Locked • Combos Ready";
+        } else if (activeCount === 1) {
+          statusEl.textContent = "1 Hand Active • Show second hand for Synergies";
+        } else {
+          statusEl.textContent = "Camera Live • Show 1 or 2 hands (or use Mouse/Touch)";
+        }
+      });
+
+      mpHandsInstance = hands;
+      return hands;
+    }
+
+    function startVideoFramePump() {
+      if (framePumpStarted) return;
+      framePumpStarted = true;
+
+      const pumpFrame = async () => {
+        if (cameraActive && mpHandsInstance && !isProcessingFrame && videoEl.readyState >= 2 && videoEl.videoWidth > 0) {
+          isProcessingFrame = true;
+          try {
+            await mpHandsInstance.send({ image: videoEl });
+          } catch (e) {
+            // Skip transient frame errors cleanly
+          }
+          isProcessingFrame = false;
+        }
+
+        if (typeof videoEl.requestVideoFrameCallback === "function") {
+          videoEl.requestVideoFrameCallback(pumpFrame);
+        } else {
+          requestAnimationFrame(pumpFrame);
+        }
+      };
+
+      if (typeof videoEl.requestVideoFrameCallback === "function") {
+        videoEl.requestVideoFrameCallback(pumpFrame);
+      } else {
+        requestAnimationFrame(pumpFrame);
+      }
+    }
+
+    async function startCamera(fromUserGesture = false) {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        showCameraBlockedUI(getCameraErrorExplanation(null));
+        return;
+      }
+
+      try {
+        statusEl.textContent = "Requesting camera access...";
+        camBtn.textContent = "⏳ Connecting...";
+        previewMsgEl.textContent = "Awaiting camera permission...";
+
+        if (activeMediaStream) {
+          activeMediaStream.getTracks().forEach((t) => t.stop());
+          activeMediaStream = null;
+        }
+
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
+          audio: false
+        });
+
+        activeMediaStream = stream;
+        videoEl.srcObject = stream;
+        await videoEl.play();
+
+        ensureMediaPipeHands();
+        cameraActive = true;
+        camBtn.textContent = "📷 Camera: ON";
+        camBtn.classList.add("active");
+        previewOverlayEl.classList.add("hidden");
+        cameraDiagEl.classList.remove("visible");
+        statusEl.textContent = "Camera Live • Show 1 or 2 hands!";
+
+        startVideoFramePump();
+      } catch (err) {
+        showCameraBlockedUI(getCameraErrorExplanation(err));
+      }
+    }
+
+    const HAND_CONNECTIONS = [
+      [0, 1], [1, 2], [2, 3], [3, 4],
+      [0, 5], [5, 6], [6, 7], [7, 8],
+      [5, 9], [9, 10], [10, 11], [11, 12],
+      [9, 13], [13, 14], [14, 15], [15, 16],
+      [13, 17], [17, 18], [18, 19], [19, 20],
+      [0, 17]
+    ];
+
+    function drawPreviewSkeleton(lm, color) {
+      const w = previewCanvas.width;
+      const h = previewCanvas.height;
+      pCtx.strokeStyle = color;
+      pCtx.lineWidth = 1.6;
+      pCtx.beginPath();
+      for (let c = 0; c < HAND_CONNECTIONS.length; c++) {
+        const pair = HAND_CONNECTIONS[c];
+        pCtx.moveTo((1 - lm[pair[0]].x) * w, lm[pair[0]].y * h);
+        pCtx.lineTo((1 - lm[pair[1]].x) * w, lm[pair[1]].y * h);
+      }
+      pCtx.stroke();
+
+      // Batch all 21 joint dots into a single Path2D draw call
+      pCtx.fillStyle = "#ffffff";
+      pCtx.beginPath();
+      for (let i = 0; i < lm.length; i++) {
+        const cx = (1 - lm[i].x) * w;
+        const cy = lm[i].y * h;
+        const r = i === 8 || i === 4 ? 2.8 : 1.7;
+        pCtx.moveTo(cx + r, cy);
+        pCtx.arc(cx, cy, r, 0, Math.PI * 2);
+      }
+      pCtx.fill();
+    }
+
+    // Attempt automatic startup, while keeping explicit user-gesture buttons ready
+    startCamera(false);
+
+    // =========================================================================
+    // 7. SEAMLESS MOUSE, MULTI-TOUCH & KEYBOARD DUAL-HAND CONTROLS
+    // =========================================================================
+    let simDualMode = false;
+    let shiftDualHeld = false;
+    let simGestureIndex = 0;
+    const SIM_GESTURES = ["open", "fist", "point", "pinch", "peace"];
+    let mouseDownLeft = false;
+    let lastMouseX = width * 0.62;
+    let lastMouseY = height * 0.5;
+
+    function isWebcamControllingHands() {
+      return cameraActive && (handsState.Left.active || handsState.Right.active);
+    }
+
+    function syncDualSimButton() {
+      const effectiveDual = simDualMode || shiftDualHeld;
+      dualSimBtn.classList.toggle("active", effectiveDual);
+      dualSimBtn.textContent = effectiveDual ? "👐 2-Hand Sim: ON" : "👐 2-Hand Sim (D)";
+    }
+
+    function applySimulatedPointer(clientX, clientY) {
+      lastMouseX = clientX;
+      lastMouseY = clientY;
+      const now = performance.now();
+
+      const right = handsState.Right;
+      right.active = true;
+      right.lastSeen = now;
+
+      const prevX = right.x;
+      const prevY = right.y;
+      right.prevTipX = right.tipX;
+      right.prevTipY = right.tipY;
+
+      right.x = clientX;
+      right.y = clientY;
+      right.tipX = clientX;
+      right.tipY = clientY;
+      right.pinchX = clientX;
+      right.pinchY = clientY;
+      right.vx = right.x - prevX;
+      right.vy = right.y - prevY;
+      right.tipVx = right.vx;
+      right.tipVy = right.vy;
+
+      if (Math.hypot(right.vx, right.vy) > 2) {
+        right.aimAngle = Math.atan2(right.vy, right.vx);
+      }
+
+      if (simDualMode || shiftDualHeld) {
+        const left = handsState.Left;
+        const prevLX = left.x;
+        const prevLY = left.y;
+        left.active = true;
+        left.lastSeen = now;
+        left.prevTipX = left.tipX;
+        left.prevTipY = left.tipY;
+
+        left.x = width - clientX;
+        left.y = clientY;
+        left.tipX = left.x;
+        left.tipY = left.y;
+        left.pinchX = left.x;
+        left.pinchY = left.y;
+        left.vx = left.x - prevLX;
+        left.vy = left.y - prevLY;
+        left.tipVx = left.vx;
+        left.tipVy = left.vy;
+        left.aimAngle = Math.atan2(right.y - left.y, right.x - left.x);
+        if (left.gesture !== right.gesture && !mouseDownLeft) {
+          updateHandGesture(left, right.gesture, now);
+        }
+      } else {
+        handsState.Left.active = false;
+      }
+    }
+
+    function setSimulatedGestureByIndex(idx) {
+      simGestureIndex = ((idx % SIM_GESTURES.length) + SIM_GESTURES.length) % SIM_GESTURES.length;
+      const nextG = SIM_GESTURES[simGestureIndex];
+      const now = performance.now();
+      updateHandGesture(handsState.Right, nextG, now);
+      if (simDualMode || shiftDualHeld) {
+        updateHandGesture(handsState.Left, nextG, now);
+      }
+      statusEl.textContent = `Simulated Gesture: ${nextG.toUpperCase()} (Scroll or 1–5 to switch)`;
+    }
+
+    fxCanvas.addEventListener("mousemove", (e) => {
+      if (isWebcamControllingHands()) return;
+      if (e.shiftKey !== shiftDualHeld) {
+        shiftDualHeld = e.shiftKey;
+        syncDualSimButton();
+      }
+      applySimulatedPointer(e.clientX, e.clientY);
+    });
+
+    fxCanvas.addEventListener("mousedown", (e) => {
+      if (isWebcamControllingHands()) return;
+      const now = performance.now();
+      applySimulatedPointer(e.clientX, e.clientY);
+      if (e.button === 0) {
+        mouseDownLeft = true;
+        updateHandGesture(handsState.Right, "fist", now);
+        if (simDualMode || shiftDualHeld) updateHandGesture(handsState.Left, "fist", now);
+      } else if (e.button === 2) {
+        spawnThrownSword(handsState.Right.tipX, handsState.Right.tipY, handsState.Right.aimAngle, 32, "Right", false);
+        if (simDualMode || shiftDualHeld) {
+          spawnThrownSword(handsState.Left.tipX, handsState.Left.tipY, handsState.Left.aimAngle, 32, "Left", false);
+        }
+      }
+    });
+
+    window.addEventListener("mouseup", (e) => {
+      if (e.button === 0 && mouseDownLeft) {
+        mouseDownLeft = false;
+        if (isWebcamControllingHands()) return;
+        const now = performance.now();
+        const targetG = SIM_GESTURES[simGestureIndex];
+        updateHandGesture(handsState.Right, targetG, now);
+        if (simDualMode || shiftDualHeld) updateHandGesture(handsState.Left, targetG, now);
+      }
+    });
+
+    fxCanvas.addEventListener("wheel", (e) => {
+      if (isWebcamControllingHands()) return;
+      e.preventDefault();
+      const dir = e.deltaY > 0 ? 1 : -1;
+      setSimulatedGestureByIndex(simGestureIndex + dir);
+    }, { passive: false });
+
+    // Multi-Touch Support: 1 finger controls Right hand; 2 fingers control Left & Right independently!
+    function handleTouches(e) {
+      if (isWebcamControllingHands()) return;
+      e.preventDefault();
+      const now = performance.now();
+      const touches = e.touches;
+
+      if (touches.length === 0) {
+        if (handsState.Right.gesture === "fist") {
+          updateHandGesture(handsState.Right, SIM_GESTURES[simGestureIndex], now);
+        }
+        if (handsState.Left.gesture === "fist") {
+          updateHandGesture(handsState.Left, SIM_GESTURES[simGestureIndex], now);
+        }
+        return;
+      }
+
+      if (touches.length === 1) {
+        const t0 = touches[0];
+        applySimulatedPointer(t0.clientX, t0.clientY);
+      } else {
+        // Sort two touches left-to-right so left finger = Left Hand, right finger = Right Hand
+        const tA = touches[0].clientX <= touches[1].clientX ? touches[0] : touches[1];
+        const tB = touches[0].clientX <= touches[1].clientX ? touches[1] : touches[0];
+
+        const left = handsState.Left;
+        const right = handsState.Right;
+
+        const prevLX = left.x, prevLY = left.y;
+        left.active = true;
+        left.lastSeen = now;
+        left.x = tA.clientX;
+        left.y = tA.clientY;
+        left.tipX = tA.clientX;
+        left.tipY = tA.clientY;
+        left.pinchX = tA.clientX;
+        left.pinchY = tA.clientY;
+        left.vx = left.x - prevLX;
+        left.vy = left.y - prevLY;
+
+        const prevRX = right.x, prevRY = right.y;
+        right.active = true;
+        right.lastSeen = now;
+        right.x = tB.clientX;
+        right.y = tB.clientY;
+        right.tipX = tB.clientX;
+        right.tipY = tB.clientY;
+        right.pinchX = tB.clientX;
+        right.pinchY = tB.clientY;
+        right.vx = right.x - prevRX;
+        right.vy = right.y - prevRY;
+
+        left.aimAngle = Math.atan2(right.y - left.y, right.x - left.x);
+        right.aimAngle = Math.atan2(left.y - right.y, left.x - right.x);
+      }
+    }
+
+    fxCanvas.addEventListener("touchstart", handleTouches, { passive: false });
+    fxCanvas.addEventListener("touchmove", handleTouches, { passive: false });
+    fxCanvas.addEventListener("touchend", handleTouches, { passive: false });
+
+    window.addEventListener("keydown", (e) => {
+      const key = e.key.toLowerCase();
+      if (e.key === "Shift" && !shiftDualHeld) {
+        shiftDualHeld = true;
+        syncDualSimButton();
+        if (!isWebcamControllingHands()) applySimulatedPointer(lastMouseX, lastMouseY);
+      } else if (key === "h") {
+        hudEl.classList.toggle("collapsed");
+      } else if (key === "d") {
+        simDualMode = !simDualMode;
+        syncDualSimButton();
+        if (!isWebcamControllingHands()) applySimulatedPointer(lastMouseX, lastMouseY);
+        statusEl.textContent = simDualMode
+          ? "Dual-Hand Mouse Mirror ON (Scroll or 1–5 gestures)"
+          : "Single-Hand Mouse Mode (Hold Shift or press D for 2-Hand)";
+      } else if (key === "g") {
+        setSimulatedGestureByIndex(simGestureIndex + 1);
+      } else if (key >= "1" && key <= "5") {
+        setSimulatedGestureByIndex(parseInt(key, 10) - 1);
+      } else if (e.code === "Space") {
+        e.preventDefault();
+        triggerExplosion(handsState.Right.x, handsState.Right.y, 1.45, currentTheme.rightColor, simDualMode || shiftDualHeld);
+      } else if (key === "f") {
+        spawnThrownSword(handsState.Right.tipX, handsState.Right.tipY, handsState.Right.aimAngle, 32, "Right", false);
+        if (simDualMode || shiftDualHeld) {
+          spawnThrownSword(handsState.Left.tipX, handsState.Left.tipY, handsState.Left.aimAngle, 32, "Left", false);
+        }
+      }
+    });
+
+    window.addEventListener("keyup", (e) => {
+      if (e.key === "Shift" && shiftDualHeld) {
+        shiftDualHeld = false;
+        syncDualSimButton();
+        if (!isWebcamControllingHands()) applySimulatedPointer(lastMouseX, lastMouseY);
+      }
+    });
+
+    // =========================================================================
+    // 8. UI BUTTON BINDINGS
+    // =========================================================================
+    camBtn.addEventListener("click", () => startCamera(true));
+    previewCamBtn.addEventListener("click", () => startCamera(true));
+    document.getElementById("diag-retry-btn").addEventListener("click", () => startCamera(true));
+
+    document.getElementById("copy-html-btn").addEventListener("click", () => {
+      const fullHtml = "<!DOCTYPE html>\n" + document.documentElement.outerHTML;
+      const ta = document.createElement("textarea");
+      ta.value = fullHtml;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand("copy");
+        statusEl.textContent = "HTML copied! Save as index.html & open in Chrome/Edge for camera.";
+      } catch (err) {
+        statusEl.textContent = "Could not copy automatically — copy code from the editor.";
+      }
+      document.body.removeChild(ta);
+    });
+
+    dualSimBtn.addEventListener("click", () => {
+      simDualMode = !simDualMode;
+      syncDualSimButton();
+      if (!isWebcamControllingHands()) applySimulatedPointer(lastMouseX, lastMouseY);
+    });
+
+    const audioBtn = document.getElementById("audio-btn");
+    audioBtn.addEventListener("click", () => {
+      const isOn = audio.toggle();
+      audioBtn.textContent = isOn ? "🔊 Audio: ON" : "🔇 Audio: OFF";
+      audioBtn.classList.toggle("active", isOn);
+    });
+
+    document.getElementById("toggle-hud-btn").addEventListener("click", () => {
+      hudEl.classList.toggle("collapsed");
+    });
+
+    document.querySelectorAll("#theme-controls .pill-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#theme-controls .pill-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        const themeKey = btn.getAttribute("data-theme");
+        if (THEMES[themeKey]) {
+          currentTheme = THEMES[themeKey];
+          if (buf32) buf32.fill(currentTheme.bgHex);
+        }
+      });
+    });
+
+    document.querySelectorAll("#density-controls .pill-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#density-controls .pill-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        const count = parseInt(btn.getAttribute("data-count"), 10);
+        if (count > 0 && count <= MAX_PARTICLES) {
+          activeParticleCount = count;
+        }
+      });
+    });
+
+    // =========================================================================
+    // 9. GPU-FRIENDLY LAYERED GLOW RENDERING (ZERO shadowBlur BOTTLENECKS)
+    // =========================================================================
+    function drawEnergySword(x, y, angle, length, owner = "Left", alpha = 1, isCrescent = false) {
+      const primary = owner === "Left" ? currentTheme.leftColor : currentTheme.rightColor;
+      const core = owner === "Left" ? currentTheme.leftCore : currentTheme.rightCore;
+
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle);
+
+      if (isCrescent) {
+        // Outer soft aura stroke (replaces expensive shadowBlur)
+        ctx.globalAlpha = alpha * 0.28;
+        ctx.strokeStyle = primary;
+        ctx.lineWidth = 16;
+        ctx.beginPath();
+        ctx.arc(0, 0, length * 0.45, -Math.PI * 0.42, Math.PI * 0.42);
+        ctx.stroke();
+
+        // Mid plasma arc
+        ctx.globalAlpha = alpha * 0.85;
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.arc(0, 0, length * 0.45, -Math.PI * 0.42, Math.PI * 0.42);
+        ctx.stroke();
+
+        // White-hot inner edge
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = core;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(4, 0, length * 0.45, -Math.PI * 0.36, Math.PI * 0.36);
+        ctx.stroke();
+      } else {
+        ctx.globalAlpha = alpha;
+        // Hilt & guard
+        ctx.fillStyle = "#162038";
+        ctx.fillRect(-20, -3.5, 20, 7);
+        ctx.fillStyle = primary;
+        ctx.fillRect(-3, -13, 5, 26);
+
+        // Outer additive aura sheath (fast multi-pass glow)
+        ctx.globalAlpha = alpha * 0.25;
+        ctx.fillStyle = primary;
+        ctx.beginPath();
+        ctx.moveTo(0, -12);
+        ctx.lineTo(length * 0.86, -6);
+        ctx.lineTo(length + 8, 0);
+        ctx.lineTo(length * 0.86, 6);
+        ctx.lineTo(0, 12);
+        ctx.closePath();
+        ctx.fill();
+
+        // Main plasma blade
+        ctx.globalAlpha = alpha * 0.9;
+        ctx.beginPath();
+        ctx.moveTo(2, -5.5);
+        ctx.lineTo(length * 0.84, -2.5);
+        ctx.lineTo(length, 0);
+        ctx.lineTo(length * 0.84, 2.5);
+        ctx.lineTo(2, 5.5);
+        ctx.closePath();
+        ctx.fill();
+
+        // Inner white-hot filament
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = core;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(4, 0);
+        ctx.lineTo(length * 0.78, 0);
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+
+    function drawLightningTether(x1, y1, x2, y2) {
+      const dist = Math.hypot(x2 - x1, y2 - y1);
+      if (dist < 10) return;
+
+      const segments = Math.max(10, Math.min(24, (dist / 26) | 0));
+      const nx = -(y2 - y1) / dist;
+      const ny = (x2 - x1) / dist;
+
+      for (let arc = 0; arc < 3; arc++) {
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+
+        const jitter = arc === 0 ? 16 : 32;
+        for (let s = 1; s < segments; s++) {
+          const t = s / segments;
+          const envelope = Math.sin(t * Math.PI);
+          const offset = (Math.random() - 0.5) * 2 * jitter * envelope;
+          ctx.lineTo(x1 + (x2 - x1) * t + nx * offset, y1 + (y2 - y1) * t + ny * offset);
+        }
+        ctx.lineTo(x2, y2);
+
+        if (arc === 0) {
+          // Wide soft outer glow pass
+          ctx.strokeStyle = currentTheme.beamColor;
+          ctx.globalAlpha = 0.28;
+          ctx.lineWidth = 9;
+          ctx.stroke();
+
+          // Crisp white core pass
+          ctx.strokeStyle = "#ffffff";
+          ctx.globalAlpha = 0.95;
+          ctx.lineWidth = 2.4;
+          ctx.stroke();
+        } else {
+          ctx.strokeStyle = arc === 1 ? currentTheme.leftColor : currentTheme.rightColor;
+          ctx.lineWidth = 1.6;
+          ctx.globalAlpha = 0.75;
+          ctx.stroke();
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    function drawInfinityPortal(cx, cy, angle, radius, time) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(angle);
+
+      for (let ring = 0; ring < 2; ring++) {
+        const dir = ring === 0 ? 1 : -1;
+        const r = radius * (ring === 0 ? 1 : 0.72);
+        const col = ring === 0 ? currentTheme.portalA : currentTheme.portalB;
+
+        ctx.save();
+        ctx.rotate(time * 0.0025 * dir);
+        ctx.setLineDash([18, 10, 6, 10]);
+
+        // Soft outer halo stroke
+        ctx.strokeStyle = col;
+        ctx.globalAlpha = 0.26;
+        ctx.lineWidth = 9;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, r, r * 0.56, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Crisp inner ring
+        ctx.globalAlpha = 0.95;
+        ctx.lineWidth = ring === 0 ? 3 : 2;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, r, r * 0.56, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.restore();
+    }
+
+    function drawHandAura(hand, time) {
+      if (!hand.active) return;
+      const color = hand.id === "Left" ? currentTheme.leftColor : currentTheme.rightColor;
+      const core = hand.id === "Left" ? currentTheme.leftCore : currentTheme.rightCore;
+
+      ctx.save();
+      if (hand.gesture === "fist") {
+        ctx.globalCompositeOperation = "source-over";
+        ctx.fillStyle = "#030408";
+        ctx.beginPath();
+        ctx.arc(hand.x, hand.y, 18, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.globalCompositeOperation = "lighter";
+        const r = 20 + Math.sin(time * 0.015) * 3;
+        ctx.strokeStyle = color;
+        ctx.globalAlpha = 0.3;
+        ctx.lineWidth = 8;
+        ctx.beginPath();
+        ctx.arc(hand.x, hand.y, r, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.globalAlpha = 0.95;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(hand.x, hand.y, r, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (hand.gesture === "pinch") {
+        ctx.strokeStyle = core;
+        ctx.globalAlpha = 0.9;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(hand.pinchX, hand.pinchY, 24, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(hand.pinchX, hand.pinchY, 5, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (hand.gesture === "peace") {
+        ctx.translate(hand.x, hand.y);
+        ctx.rotate(time * 0.004);
+        ctx.strokeStyle = color;
+        ctx.globalAlpha = 0.9;
+        ctx.lineWidth = 2.4;
+        for (let k = 0; k < 3; k++) {
+          ctx.rotate((Math.PI * 2) / 3);
+          ctx.beginPath();
+          ctx.arc(0, 0, 44, -0.45, 0.45);
+          ctx.stroke();
+        }
+      } else if (hand.gesture === "open") {
+        ctx.strokeStyle = color;
+        ctx.globalAlpha = 0.5;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(hand.x, hand.y, 28 + Math.sin(time * 0.008) * 4, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // =========================================================================
+    // 10. MAIN 60FPS SIMULATION & UINT32 PIXEL BUFFER LOOP
+    // =========================================================================
+    let lastFpsTime = performance.now();
+    let frameCounter = 0;
+
+    function tick(now) {
+      frameCounter++;
+      if (now - lastFpsTime >= 500) {
+        const fps = Math.round((frameCounter * 1000) / (now - lastFpsTime));
+        fpsBadgeEl.textContent = `${activeParticleCount.toLocaleString()} PTS • ${fps} FPS`;
+        frameCounter = 0;
+        lastFpsTime = now;
+      }
+
+      const left = handsState.Left;
+      const right = handsState.Right;
+
+      if (left.throwCooldown > 0) left.throwCooldown--;
+      if (right.throwCooldown > 0) right.throwCooldown--;
+      if (supernovaCooldown > 0) supernovaCooldown--;
+      if (crossSlashCooldown > 0) crossSlashCooldown--;
+
+      // Update HUD labels only when changed
+      const leftText = left.active ? left.gesture.toUpperCase() : "SEARCHING";
+      const rightText = right.active ? right.gesture.toUpperCase() : "SEARCHING";
+      if (leftStateEl.textContent !== leftText) {
+        leftStateEl.textContent = leftText;
+        prevLeftEl.textContent = `L: ${left.active ? leftText : "—"}`;
+      }
+      if (rightStateEl.textContent !== rightText) {
+        rightStateEl.textContent = rightText;
+        prevRightEl.textContent = `R: ${right.active ? rightText : "—"}`;
+      }
+
+      // Evaluate Two-Hand Combos
+      const bothActive = left.active && right.active;
+      let comboMode = "none";
+      let midX = width * 0.5;
+      let midY = height * 0.5;
+      let handDist = 0;
+      let handAngle = 0;
+
+      if (bothActive) {
+        midX = (left.x + right.x) * 0.5;
+        midY = (left.y + right.y) * 0.5;
+        const dxHands = right.x - left.x;
+        const dyHands = right.y - left.y;
+        handDist = Math.hypot(dxHands, dyHands);
+        handAngle = Math.atan2(dyHands, dxHands);
+
+        if (left.gesture === "fist" && right.gesture === "fist") {
+          comboMode = "dual_singularity";
+          if (handDist < 125 && supernovaCooldown <= 0) {
+            triggerExplosion(midX, midY, 2.1, "#ffffff", true);
+            supernovaCooldown = 48;
+          }
+        } else if (left.gesture === "point" && right.gesture === "point") {
+          comboMode = "dual_blades";
+          const tipDx = right.tipX - left.tipX;
+          const tipDy = right.tipY - left.tipY;
+          if (tipDx * tipDx + tipDy * tipDy < 9025 && crossSlashCooldown <= 0) {
+            const forwardAngle = handAngle - Math.PI * 0.5;
+            spawnThrownSword(midX, midY, forwardAngle, 34, "Left", true);
+            spawnThrownSword(midX, midY, forwardAngle + Math.PI, 34, "Right", true);
+            crossSlashCooldown = 28;
+          }
+        } else if (
+          (left.gesture === "open" && (right.gesture === "peace" || right.gesture === "pinch")) ||
+          (right.gesture === "open" && (left.gesture === "peace" || left.gesture === "pinch")) ||
+          (left.gesture === "peace" && right.gesture === "peace")
+        ) {
+          comboMode = "infinity_portal";
+        } else if (left.gesture === "open" && right.gesture === "open") {
+          comboMode = "lightning_tether";
+          audio.playLightningCrackle();
+        }
+      }
+
+      const COMBO_LABELS = {
+        dual_singularity: "⚫ TWIN SINGULARITY — CLAP HANDS FOR SUPERNOVA",
+        dual_blades: "⚔️ DUAL ENERGY KATANAS — CROSS TIPS FOR CRESCENT SLASH",
+        infinity_portal: "🌀 DIMENSIONAL INFINITY PORTAL ACTIVE",
+        lightning_tether: "⚡ ARCANE PLASMA TETHER ACTIVE"
+      };
+
+      if (comboMode !== "none") {
+        if (activeComboName !== comboMode) {
+          activeComboName = comboMode;
+          comboBannerEl.textContent = COMBO_LABELS[comboMode];
+          comboBannerEl.classList.add("visible");
+        }
+      } else if (activeComboName !== "") {
+        activeComboName = "";
+        comboBannerEl.classList.remove("visible");
+      }
+
+      // -----------------------------------------------------------------------
+      // STEP A: FAST BITWISE TRAIL FADE ON UINT32 PIXEL BUFFER
+      // -----------------------------------------------------------------------
+      // Fast 75% decay per channel (0.5 + 0.25) with preserved alpha 0xFF000000
+      const totalPixels = buf32.length;
+      for (let p = 0; p < totalPixels; p++) {
+        const col = buf32[p];
+        if (col !== 0xff000000) {
+          const half = (col >>> 1) & 0x7f7f7f7f;
+          const quarter = (col >>> 2) & 0x3f3f3f3f;
+          buf32[p] = 0xff000000 | (half + quarter);
+        }
+      }
+
+      // -----------------------------------------------------------------------
+      // STEP B: ZERO-ALLOCATION PARTICLE PHYSICS + DIRECT PIXEL BUFFER WRITES
+      // -----------------------------------------------------------------------
+      const w = width;
+      const h = height;
+      const maxSpread = (w < h ? w : h) * 0.42;
+      const activeCount = (left.active ? 1 : 0) + (right.active ? 1 : 0);
+      const singleHand = left.active ? left : right;
+
+      const bx1 = left.x, by1 = left.y, bx2 = right.x, by2 = right.y;
+      const bdx = bx2 - bx1, bdy = by2 - by1;
+      const invBLenSq = 1 / (bdx * bdx + bdy * bdy + 1);
+
+      const portalScale = Math.max(110, handDist * 0.52);
+      const portalCos = Math.cos(handAngle);
+      const portalSin = Math.sin(handAngle);
+      const portalTime = now * 0.0022;
+      const lut = currentTheme.lut;
+
+      let totalKinetic = 0;
+
+      for (let i = 0; i < activeParticleCount; i++) {
+        let pxi = px[i];
+        let pyi = py[i];
+        let vxi = vx[i];
+        let vyi = vy[i];
+        const im = invMass[i];
+
+        let hi = heat[i];
+        if (hi > 0.005) hi *= 0.94;
+        else hi = 0;
+
+        if (activeCount === 0) {
+          const r = 65 + radiusSeed[i] * maxSpread;
+          const a = angleSeed[i] + now * 0.00028 * (1 - radiusSeed[i] * 0.45);
+          const tx = w * 0.5 + Math.cos(a) * r;
+          const ty = h * 0.5 + Math.sin(a) * r;
+          vxi = (vxi + (tx - pxi) * 0.012) * 0.94;
+          vyi = (vyi + (ty - pyi) * 0.012) * 0.94;
+        } else if (comboMode === "infinity_portal") {
+          const t = angleSeed[i] + portalTime;
+          const sinT = Math.sin(t);
+          const cosT = Math.cos(t);
+          const denom = 1 / (1 + sinT * sinT);
+          const lx = portalScale * cosT * denom;
+          const ly = portalScale * sinT * cosT * denom;
+          const jitter = (radiusSeed[i] - 0.5) * 34;
+          const tx = midX + (lx * portalCos - ly * portalSin) + jitter;
+          const ty = midY + (lx * portalSin + ly * portalCos) + jitter;
+
+          vxi = (vxi + (tx - pxi) * 0.045) * 0.91;
+          vyi = (vyi + (ty - pyi) * 0.045) * 0.91;
+          hi = hi + 0.03 > 1 ? 1 : hi + 0.03;
+        } else {
+          const hand = activeCount === 2 ? (i & 1 ? right : left) : singleHand;
+          const g = hand.gesture;
+
+          if (g === "fist") {
+            const dx = hand.x - pxi;
+            const dy = hand.y - pyi;
+            const d2 = dx * dx + dy * dy;
+            const dist = Math.sqrt(d2) + 1;
+            const invDist = 1 / dist;
+            let pull = (240 / (dist + 35)) * im;
+            if (pull > 3.4) pull = 3.4;
+            const nx = dx * invDist * pull;
+            const ny = dy * invDist * pull;
+            vxi = (vxi + nx - ny * 0.68) * 0.91;
+            vyi = (vyi + ny + nx * 0.68) * 0.91;
+            if (d2 < 8100) hi = hi + 0.05 > 1 ? 1 : hi + 0.05;
+          } else if (g === "pinch") {
+            const r = 16 + radiusSeed[i] * 38;
+            const a = angleSeed[i] + now * 0.0055;
+            const tx = hand.pinchX + Math.cos(a) * r;
+            const ty = hand.pinchY + Math.sin(a) * r;
+            vxi = (vxi + (tx - pxi) * 0.095) * 0.86;
+            vyi = (vyi + (ty - pyi) * 0.095) * 0.86;
+            hi = hi + 0.04 > 1 ? 1 : hi + 0.04;
+          } else if (g === "peace") {
+            const r = 68 + radiusSeed[i] * 95;
+            const a = angleSeed[i] + now * 0.0038 * (hand.id === "Left" ? 1 : -1);
+            const tx = hand.x + Math.cos(a) * r;
+            const ty = hand.y + Math.sin(a) * r;
+            vxi = (vxi + (tx - pxi) * 0.036) * 0.92;
+            vyi = (vyi + (ty - pyi) * 0.036) * 0.92;
+          } else if (g === "point") {
+            const r = 50 + radiusSeed[i] * (maxSpread * 0.72);
+            const a = angleSeed[i] + now * 0.0007;
+            const tx = hand.x + Math.cos(a) * r;
+            const ty = hand.y + Math.sin(a) * r;
+            vxi = (vxi + (tx - pxi) * 0.015) * 0.94;
+            vyi = (vyi + (ty - pyi) * 0.015) * 0.94;
+          } else {
+            // "open": Repulsion & wide nebula orbit
+            const dx = pxi - hand.x;
+            const dy = pyi - hand.y;
+            const d2 = dx * dx + dy * dy;
+            if (d2 < 16900) {
+              const dist = Math.sqrt(d2) + 1;
+              const repel = ((130 - dist) * 0.035 * im) / dist;
+              vxi += dx * repel;
+              vyi += dy * repel;
+            }
+            const r = 75 + radiusSeed[i] * (maxSpread * 0.92);
+            const a = angleSeed[i] + now * 0.00045;
+            const tx = hand.x + Math.cos(a) * r;
+            const ty = hand.y + Math.sin(a) * r;
+            vxi = (vxi + (tx - pxi) * 0.014) * 0.94;
+            vyi = (vyi + (ty - pyi) * 0.014) * 0.94;
+          }
+
+          if (comboMode === "lightning_tether") {
+            let t = ((pxi - bx1) * bdx + (pyi - by1) * bdy) * invBLenSq;
+            if (t < 0) t = 0;
+            else if (t > 1) t = 1;
+            const cdx = pxi - (bx1 + t * bdx);
+            const cdy = pyi - (by1 + t * bdy);
+            const d2Beam = cdx * cdx + cdy * cdy;
+            if (d2Beam < 4225) {
+              const force = 1 - Math.sqrt(d2Beam) * 0.01538;
+              vxi += (Math.random() - 0.5) * 3.5 * force;
+              vyi += (Math.random() - 0.5) * 3.5 * force;
+              hi = hi + 0.25 * force > 1 ? 1 : hi + 0.25 * force;
+            }
+          }
+        }
+
+        // Thrown Energy Swords slice & scatter dust
+        for (let s = 0; s < MAX_SWORDS; s++) {
+          const sw = swords[s];
+          if (!sw.active) continue;
+          const sdx = pxi - sw.x;
+          const sdy = pyi - sw.y;
+          const d2 = sdx * sdx + sdy * sdy;
+          if (d2 < 4600) {
+            const invD = 4.8 / (Math.sqrt(d2) + 0.1);
+            vxi += sdx * invD + sw.vx * 0.09;
+            vyi += sdy * invD + sw.vy * 0.09;
+            hi = 1.0;
+          }
+        }
+
+        pxi += vxi;
+        pyi += vyi;
+
+        if (pxi < 0) pxi += w;
+        else if (pxi >= w) pxi -= w;
+        if (pyi < 0) pyi += h;
+        else if (pyi >= h) pyi -= h;
+
+        px[i] = pxi;
+        py[i] = pyi;
+        vx[i] = vxi;
+        vy[i] = vyi;
+        heat[i] = hi;
+
+        const speedSq = vxi * vxi + vyi * vyi;
+        totalKinetic += speedSq;
+
+        // Map speed + superheat into 0..15 brightness index in precomputed LUT
+        let brightIdx = ((speedSq * 0.35 + hi * 12) | 0);
+        if (brightIdx > 15) brightIdx = 15;
+        const rgba = lut[(hueBucket[i] << 4) | brightIdx];
+
+        const ix = pxi | 0;
+        const iy = pyi | 0;
+        if (ix >= 0 && ix < w - 1 && iy >= 0 && iy < h - 1) {
+          const idx = iy * w + ix;
+          buf32[idx] = rgba;
+          // 2x2 pixel block for larger or superheated particles
+          if (sizeTier[i] === 1 || brightIdx > 7) {
+            buf32[idx + 1] = rgba;
+            buf32[idx + w] = rgba;
+            buf32[idx + w + 1] = rgba;
+          }
+        }
+      }
+
+      // Blit entire 14,000+ particle buffer to background canvas in a single GPU upload
+      pBufferCtx.putImageData(imgData, 0, 0);
+
+      // Modulate ambient cosmic audio based on swarm kinetic energy
+      audio.modulateDrone(totalKinetic / (activeParticleCount * 45));
+
+      // -----------------------------------------------------------------------
+      // STEP C: VECTOR FX OVERLAY CANVAS (LIGHTNING, KATANAS, PORTALS, RINGS)
+      // -----------------------------------------------------------------------
+      ctx.clearRect(0, 0, w, h);
+      ctx.save();
+      if (screenShake > 0.2) {
+        ctx.translate((Math.random() - 0.5) * screenShake, (Math.random() - 0.5) * screenShake);
+        screenShake *= 0.86;
+      } else {
+        screenShake = 0;
+      }
+
+      ctx.globalCompositeOperation = "lighter";
+
+      if (comboMode === "lightning_tether") {
+        drawLightningTether(left.x, left.y, right.x, right.y);
+      } else if (comboMode === "infinity_portal") {
+        drawInfinityPortal(midX, midY, handAngle, Math.max(85, handDist * 0.48), now);
+      } else if (comboMode === "dual_singularity") {
+        ctx.save();
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.35)";
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([6, 8]);
+        ctx.beginPath();
+        ctx.moveTo(left.x, left.y);
+        ctx.lineTo(right.x, right.y);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (left.active) {
+        drawHandAura(left, now);
+        if (left.gesture === "point") {
+          drawEnergySword(left.tipX, left.tipY, left.aimAngle, 155, "Left", 0.96, false);
+        }
+      }
+      if (right.active) {
+        drawHandAura(right, now);
+        if (right.gesture === "point") {
+          drawEnergySword(right.tipX, right.tipY, right.aimAngle, 155, "Right", 0.96, false);
+        }
+      }
+
+      // Update & Render Pooled Thrown Swords (Zero-allocation trail shift)
+      for (let i = 0; i < MAX_SWORDS; i++) {
+        const sw = swords[i];
+        if (!sw.active) continue;
+
+        const count = sw.trailCount < TRAIL_LEN ? sw.trailCount : TRAIL_LEN - 1;
+        for (let t = count; t > 0; t--) {
+          sw.trailX[t] = sw.trailX[t - 1];
+          sw.trailY[t] = sw.trailY[t - 1];
+          sw.trailA[t] = sw.trailA[t - 1];
+        }
+        sw.trailX[0] = sw.x;
+        sw.trailY[0] = sw.y;
+        sw.trailA[0] = sw.angle;
+        if (sw.trailCount < TRAIL_LEN) sw.trailCount++;
+
+        sw.x += sw.vx;
+        sw.y += sw.vy;
+        if (sw.isCrescent) sw.angle += sw.spin;
+        sw.life -= 0.013;
+
+        for (let t = sw.trailCount - 1; t >= 0; t--) {
+          const trailAlpha = ((sw.trailCount - t) / sw.trailCount) * sw.life * 0.32;
+          drawEnergySword(sw.trailX[t], sw.trailY[t], sw.trailA[t], sw.length, sw.owner, trailAlpha, sw.isCrescent);
+        }
+
+        drawEnergySword(sw.x, sw.y, sw.angle, sw.length, sw.owner, Math.max(0, sw.life), sw.isCrescent);
+
+        if (sw.life <= 0 || sw.x < -260 || sw.x > w + 260 || sw.y < -260 || sw.y > h + 260) {
+          sw.active = false;
+        }
+      }
+
+      // Update & Render Pooled Shockwave Rings
+      for (let i = 0; i < MAX_SHOCKWAVES; i++) {
+        const sw = shockwaves[i];
+        if (!sw.active) continue;
+
+        sw.radius += (sw.maxRadius - sw.radius) * 0.14 + 6;
+        sw.alpha *= 0.91;
+
+        ctx.save();
+        ctx.strokeStyle = sw.color;
+        ctx.globalAlpha = Math.max(0, sw.alpha * 0.3);
+        ctx.lineWidth = sw.lineWidth * 3.2;
+        ctx.beginPath();
+        ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.globalAlpha = Math.max(0, sw.alpha);
+        ctx.lineWidth = sw.lineWidth;
+        ctx.beginPath();
+        ctx.arc(sw.x, sw.y, sw.radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+
+        if (sw.alpha < 0.02 || sw.radius >= sw.maxRadius) {
+          sw.active = false;
+        }
+      }
+
+      ctx.restore();
+      requestAnimationFrame(tick);
+    }
+
+    requestAnimationFrame(tick);
+  </script>
+</body>
+</html>

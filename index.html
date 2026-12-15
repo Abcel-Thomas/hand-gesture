@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>10,000 Dust & Gesture Blade</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #06070d;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: #eef3ff;
+    }
+
+    #canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    #video {
+      display: none;
+    }
+
+    #hud {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      z-index: 10;
+      max-width: 340px;
+      padding: 14px 16px;
+      border-radius: 14px;
+      background: rgba(10, 14, 26, 0.72);
+      border: 1px solid rgba(145, 180, 255, 0.18);
+      backdrop-filter: blur(10px);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+
+    #hud h1 {
+      font-size: 15px;
+      font-weight: 600;
+      margin-bottom: 6px;
+      letter-spacing: 0.02em;
+    }
+
+    #status {
+      color: #8ab4ff;
+      font-weight: 500;
+      margin-bottom: 8px;
+    }
+
+    #hud ul {
+      list-style: none;
+      color: rgba(238, 243, 255, 0.82);
+    }
+
+    #hud li {
+      margin: 3px 0;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 6px;
+      background: rgba(138, 180, 255, 0.16);
+      color: #b7d2ff;
+      font-weight: 600;
+      font-size: 11.5px;
+      margin-right: 4px;
+    }
+
+    #preview-wrap {
+      position: fixed;
+      right: 16px;
+      bottom: 16px;
+      width: 180px;
+      height: 135px;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid rgba(145, 180, 255, 0.25);
+      background: rgba(8, 10, 18, 0.8);
+      z-index: 10;
+    }
+
+    #preview {
+      width: 100%;
+      height: 100%;
+      display: block;
+      transform: scaleX(-1);
+    }
+  </style>
+
+  <!-- MediaPipe Hands & Camera Utils -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+</head>
+<body oncontextmenu="return false;">
+  <canvas id="canvas"></canvas>
+  <video id="video" playsinline></video>
+
+  <div id="hud">
+    <h1>10,000 Dust &amp; Gesture Blade</h1>
+    <div id="status">Initializing camera &amp; hand tracking...</div>
+    <ul>
+      <li><span class="badge">Fist</span> Collapse 10,000 dust particles</li>
+      <li><span class="badge">Open Hand</span> Spread dust outward</li>
+      <li><span class="badge">Fist → Snap Open</span> Shockwave explosion</li>
+      <li><span class="badge">Index Point</span> Summon &amp; aim energy sword</li>
+      <li><span class="badge">Flick / Move Point</span> Throw sword along motion</li>
+    </ul>
+  </div>
+
+  <div id="preview-wrap">
+    <canvas id="preview" width="180" height="135"></canvas>
+  </div>
+
+  <script>
+    const PARTICLE_COUNT = 10000;
+
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+    const previewCanvas = document.getElementById("preview");
+    const pCtx = previewCanvas.getContext("2d");
+    const videoEl = document.getElementById("video");
+    const statusEl = document.getElementById("status");
+
+    let width = (canvas.width = window.innerWidth);
+    let height = (canvas.height = window.innerHeight);
+
+    window.addEventListener("resize", () => {
+      width = canvas.width = window.innerWidth;
+      height = canvas.height = window.innerHeight;
+    });
+
+    // --- 10,000 Dust Particles ---
+    // Typed arrays for fast 60fps updates with 10,000 particles
+    const px = new Float32Array(PARTICLE_COUNT);
+    const py = new Float32Array(PARTICLE_COUNT);
+    const vx = new Float32Array(PARTICLE_COUNT);
+    const vy = new Float32Array(PARTICLE_COUNT);
+    const angleSeed = new Float32Array(PARTICLE_COUNT);
+    const radiusSeed = new Float32Array(PARTICLE_COUNT);
+    const hueSeed = new Float32Array(PARTICLE_COUNT);
+    const sizeSeed = new Float32Array(PARTICLE_COUNT);
+
+    function initParticles() {
+      for (let i = 0; i < PARTICLE_COUNT; i++) {
+        px[i] = Math.random() * width;
+        py[i] = Math.random() * height;
+        vx[i] = (Math.random() - 0.5) * 2;
+        vy[i] = (Math.random() - 0.5) * 2;
+        angleSeed[i] = Math.random() * Math.PI * 2;
+        radiusSeed[i] = Math.pow(Math.random(), 0.65);
+        hueSeed[i] = 195 + Math.random() * 85; // cyan -> violet -> magenta
+        sizeSeed[i] = 0.8 + Math.random() * 1.6;
+      }
+    }
+    initParticles();
+
+    // --- Hand & Gesture State ---
+    let handPresent = false;
+    let gesture = "open"; // "fist" | "open" | "point"
+    let prevGesture = "open";
+    let fistTimestamp = 0;
+
+    // Hand anchor & pointing tip in screen space
+    let handX = width * 0.5;
+    let handY = height * 0.5;
+    let tipX = width * 0.5;
+    let tipY = height * 0.5;
+    let prevTipX = tipX;
+    let prevTipY = tipY;
+    let tipVx = 0;
+    let tipVy = 0;
+    let aimAngle = -Math.PI / 4;
+
+    // --- Thrown Swords ---
+    const swords = [];
+    let throwCooldown = 0;
+
+    function spawnThrownSword(x, y, angle, speed) {
+      const launchSpeed = Math.max(18, Math.min(44, speed));
+      swords.push({
+        x,
+        y,
+        vx: Math.cos(angle) * launchSpeed,
+        vy: Math.sin(angle) * launchSpeed,
+        angle,
+        length: 135,
+        life: 1.0,
+        trail: []
+      });
+    }
+
+    function triggerExplosion(originX, originY, strength = 1) {
+      for (let i = 0; i < PARTICLE_COUNT; i++) {
+        const dx = px[i] - originX;
+        const dy = py[i] - originY;
+        const dist = Math.hypot(dx, dy) + 1;
+        const nx = dx / dist;
+        const ny = dy / dist;
+        const burst = (14 + Math.random() * 26) * strength * (1 / (1 + dist * 0.0025));
+        vx[i] += nx * burst + (Math.random() - 0.5) * 6;
+        vy[i] += ny * burst + (Math.random() - 0.5) * 6;
+      }
+    }
+
+    function updateGestureState(newGesture, now) {
+      if (newGesture !== gesture) {
+        // Detect rapid Fist -> Open Hand transition ("snap burst")
+        if (gesture === "fist" && newGesture === "open") {
+          const elapsed = now - fistTimestamp;
+          if (elapsed < 480) {
+            triggerExplosion(handX, handY, 1.35);
+          }
+        }
+        if (newGesture === "fist") {
+          fistTimestamp = now;
+        }
+        prevGesture = gesture;
+        gesture = newGesture;
+      }
+    }
+
+    // Classify hand landmarks into "fist", "point", or "open"
+    function classifyHand(landmarks) {
+      // Landmarks: 0 wrist, 5/6/7/8 index, 9/10/11/12 middle, 13/14/15/16 ring, 17/18/19/20 pinky
+      const wrist = landmarks[0];
+
+      function isExtended(tipIdx, pipIdx) {
+        const tip = landmarks[tipIdx];
+        const pip = landmarks[pipIdx];
+        const dTip = Math.hypot(tip.x - wrist.x, tip.y - wrist.y);
+        const dPip = Math.hypot(pip.x - wrist.x, pip.y - wrist.y);
+        return dTip > dPip * 1.12;
+      }
+
+      const indexUp = isExtended(8, 6);
+      const middleUp = isExtended(12, 10);
+      const ringUp = isExtended(16, 14);
+      const pinkyUp = isExtended(20, 18);
+
+      const extendedCount = [indexUp, middleUp, ringUp, pinkyUp].filter(Boolean).length;
+
+      if (indexUp && !middleUp && !ringUp && !pinkyUp) {
+        return "point";
+      }
+      if (extendedCount <= 1) {
+        return "fist";
+      }
+      return "open";
+    }
+
+    // --- MediaPipe Hands Setup ---
+    async function setupMediaPipe() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        statusEl.textContent = "Camera unavailable — using mouse/keyboard fallback.";
+        return;
+      }
+
+      try {
+        const hands = new Hands({
+          locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+        });
+
+        hands.setOptions({
+          maxNumHands: 1,
+          modelComplexity: 1,
+          minDetectionConfidence: 0.65,
+          minTrackingConfidence: 0.6
+        });
+
+        hands.onResults((results) => {
+          pCtx.clearRect(0, 0, previewCanvas.width, previewCanvas.height);
+          pCtx.drawImage(results.image, 0, 0, previewCanvas.width, previewCanvas.height);
+
+          const now = performance.now();
+
+          if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+            handPresent = true;
+            const lm = results.multiHandLandmarks[0];
+
+            // Mirror X because selfie camera is horizontally flipped
+            const palmLm = lm[9];
+            const indexTipLm = lm[8];
+            const indexMcpLm = lm[5];
+
+            const targetHandX = (1 - palmLm.x) * width;
+            const targetHandY = palmLm.y * height;
+            const targetTipX = (1 - indexTipLm.x) * width;
+            const targetTipY = indexTipLm.y * height;
+
+            prevTipX = tipX;
+            prevTipY = tipY;
+
+            handX += (targetHandX - handX) * 0.35;
+            handY += (targetHandY - handY) * 0.35;
+            tipX += (targetTipX - tipX) * 0.42;
+            tipY += (targetTipY - tipY) * 0.42;
+
+            tipVx = tipX - prevTipX;
+            tipVy = tipY - prevTipY;
+
+            const dirX = (1 - indexTipLm.x) - (1 - indexMcpLm.x);
+            const dirY = indexTipLm.y - indexMcpLm.y;
+            const speed = Math.hypot(tipVx, tipVy);
+
+            if (speed > 4.5) {
+              aimAngle = Math.atan2(tipVy, tipVx);
+            } else if (Math.hypot(dirX, dirY) > 0.01) {
+              aimAngle = Math.atan2(dirY, dirX);
+            }
+
+            const detected = classifyHand(lm);
+            updateGestureState(detected, now);
+
+            // Throw sword when pointing and moving hand decisively in a direction
+            if (gesture === "point" && speed > 16 && throwCooldown <= 0) {
+              spawnThrownSword(tipX, tipY, aimAngle, speed * 1.45);
+              throwCooldown = 14; // frames
+            }
+
+            statusEl.textContent = `Hand detected • Gesture: ${gesture.toUpperCase()}`;
+
+            // Draw skeleton dots on corner preview
+            pCtx.fillStyle = "#5cf2ff";
+            for (const pt of lm) {
+              pCtx.beginPath();
+              pCtx.arc(pt.x * previewCanvas.width, pt.y * previewCanvas.height, 2.3, 0, Math.PI * 2);
+              pCtx.fill();
+            }
+          } else {
+            handPresent = false;
+            statusEl.textContent = "Show hand to camera (or use mouse/keys)";
+          }
+        });
+
+        const camera = new Camera(videoEl, {
+          onFrame: async () => {
+            await hands.send({ image: videoEl });
+          },
+          width: 640,
+          height: 480
+        });
+
+        await camera.start();
+      } catch (err) {
+        statusEl.textContent = "Webcam blocked/unavailable — mouse & keys active.";
+      }
+    }
+
+    setupMediaPipe();
+
+    // --- Mouse & Keyboard Fallback Controls ---
+    let pointerDown = false;
+    window.addEventListener("mousemove", (e) => {
+      if (handPresent) return;
+      prevTipX = tipX;
+      prevTipY = tipY;
+      tipX = e.clientX;
+      tipY = e.clientY;
+      handX = e.clientX;
+      handY = e.clientY;
+      tipVx = tipX - prevTipX;
+      tipVy = tipY - prevTipY;
+      if (Math.hypot(tipVx, tipVy) > 2) {
+        aimAngle = Math.atan2(tipVy, tipVx);
+      }
+      if (!pointerDown && gesture !== "point") {
+        updateGestureState("point", performance.now());
+      }
+    });
+
+    window.addEventListener("mousedown", (e) => {
+      if (handPresent) return;
+      if (e.button === 0) {
+        pointerDown = true;
+        updateGestureState("fist", performance.now());
+      } else if (e.button === 2) {
+        spawnThrownSword(tipX, tipY, aimAngle, 28);
+      }
+    });
+
+    window.addEventListener("mouseup", (e) => {
+      if (handPresent) return;
+      if (e.button === 0) {
+        pointerDown = false;
+        updateGestureState("open", performance.now());
+      }
+    });
+
+    window.addEventListener("keydown", (e) => {
+      if (e.code === "Space") {
+        e.preventDefault();
+        triggerExplosion(handX, handY, 1.4);
+      } else if (e.key.toLowerCase() === "f") {
+        spawnThrownSword(tipX, tipY, aimAngle, 30);
+      }
+    });
+
+    // --- Simulation & Rendering Loop ---
+    function drawSword(x, y, angle, length, alpha = 1) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle);
+      ctx.globalAlpha = alpha;
+
+      // Outer energy glow
+      ctx.shadowColor = "#58e6ff";
+      ctx.shadowBlur = 18;
+
+      // Hilt / guard
+      ctx.fillStyle = "#b8d4ff";
+      ctx.fillRect(-14, -3, 14, 6);
+      ctx.fillRect(-2, -11, 5, 22);
+
+      // Blade taper
+      const grad = ctx.createLinearGradient(3, 0, length, 0);
+      grad.addColorStop(0, "#ffffff");
+      grad.addColorStop(0.55, "#6beeff");
+      grad.addColorStop(1, "rgba(107, 238, 255, 0.05)");
+
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(3, -5);
+      ctx.lineTo(length * 0.82, -2.5);
+      ctx.lineTo(length, 0);
+      ctx.lineTo(length * 0.82, 2.5);
+      ctx.lineTo(3, 5);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    function tick() {
+      if (throwCooldown > 0) throwCooldown--;
+
+      // Subtle motion trail fade
+      ctx.fillStyle = "rgba(6, 7, 13, 0.24)";
+      ctx.fillRect(0, 0, width, height);
+
+      const centerX = handPresent ? handX : width * 0.5;
+      const centerY = handPresent ? handY : height * 0.5;
+      const maxSpread = Math.min(width, height) * 0.44;
+
+      for (let i = 0; i < PARTICLE_COUNT; i++) {
+        let tx = px[i];
+        let ty = py[i];
+        let pull = 0.018;
+        let damping = 0.93;
+
+        if (gesture === "fist") {
+          // Collapse tightly toward hand/center
+          const r = radiusSeed[i] * 26;
+          const a = angleSeed[i] + performance.now() * 0.002;
+          tx = centerX + Math.cos(a) * r;
+          ty = centerY + Math.sin(a) * r;
+          pull = 0.075;
+          damping = 0.88;
+        } else if (gesture === "open") {
+          // Spread out into a wide swirling cloud
+          const r = 45 + radiusSeed[i] * maxSpread;
+          const a = angleSeed[i] + performance.now() * 0.00035 * (1 - radiusSeed[i] * 0.5);
+          tx = centerX + Math.cos(a) * r;
+          ty = centerY + Math.sin(a) * r;
+          pull = 0.016;
+          damping = 0.94;
+        } else if (gesture === "point") {
+          // Orbit gently while leaving room for the blade
+          const r = 60 + radiusSeed[i] * (maxSpread * 0.85);
+          const a = angleSeed[i] + performance.now() * 0.0005;
+          tx = centerX + Math.cos(a) * r;
+          ty = centerY + Math.sin(a) * r;
+          pull = 0.014;
+          damping = 0.94;
+        }
+
+        vx[i] = (vx[i] + (tx - px[i]) * pull) * damping;
+        vy[i] = (vy[i] + (ty - py[i]) * pull) * damping;
+
+        // Thrown swords slice and scatter nearby dust particles
+        for (let s = 0; s < swords.length; s++) {
+          const sw = swords[s];
+          const sdx = px[i] - sw.x;
+          const sdy = py[i] - sw.y;
+          const d2 = sdx * sdx + sdy * sdy;
+          if (d2 < 4200) {
+            const d = Math.sqrt(d2) + 0.1;
+            vx[i] += (sdx / d) * 4.5 + sw.vx * 0.08;
+            vy[i] += (sdy / d) * 4.5 + sw.vy * 0.08;
+          }
+        }
+
+        px[i] += vx[i];
+        py[i] += vy[i];
+
+        const speedSq = vx[i] * vx[i] + vy[i] * vy[i];
+        const brightness = Math.min(82, 48 + speedSq * 1.4);
+        ctx.fillStyle = `hsla(${hueSeed[i]}, 95%, ${brightness}%, 0.85)`;
+        ctx.fillRect(px[i], py[i], sizeSeed[i], sizeSeed[i]);
+      }
+
+      // Active sword held at pointing index finger
+      if (gesture === "point") {
+        drawSword(tipX, tipY, aimAngle, 145, 0.95);
+      }
+
+      // Update & render thrown swords
+      for (let i = swords.length - 1; i >= 0; i--) {
+        const sw = swords[i];
+        sw.trail.push({ x: sw.x, y: sw.y, angle: sw.angle });
+        if (sw.trail.length > 7) sw.trail.shift();
+
+        sw.x += sw.vx;
+        sw.y += sw.vy;
+        sw.life -= 0.014;
+
+        for (let t = 0; t < sw.trail.length; t++) {
+          const tr = sw.trail[t];
+          const trailAlpha = ((t + 1) / sw.trail.length) * sw.life * 0.35;
+          drawSword(tr.x, tr.y, tr.angle, sw.length, trailAlpha);
+        }
+
+        drawSword(sw.x, sw.y, sw.angle, sw.length, Math.max(0, sw.life));
+
+        if (
+          sw.life <= 0 ||
+          sw.x < -220 ||
+          sw.x > width + 220 ||
+          sw.y < -220 ||
+          sw.y > height + 220
+        ) {
+          swords.splice(i, 1);
+        }
+      }
+
+      requestAnimationFrame(tick);
+    }
+
+    requestAnimationFrame(tick);
+  </script>
+</body>
+</html>
